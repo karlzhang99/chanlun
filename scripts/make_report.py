@@ -108,9 +108,10 @@ def build(result, klines, title, svg, history=None):
                  item["prev"]["end"], item["last"]["end"],
                  "%.2f→%.2f" % (item["prev"]["amplitude"], item["last"]["amplitude"]),
                  "%.0f→%.0f" % (item["prev"]["volume"], item["last"]["volume"]),
-                 "%.2f→%.2f" % (item["prev"]["macd_hist_area"], item["last"]["macd_hist_area"]))
+                 "%.2f→%.2f" % (item["prev"]["macd_hist_area"], item["last"]["macd_hist_area"]),
+                 item.get("note") or "")
                 for item in divergences[-10:]]
-        headers = ("类型", "方向", "前段", "后段", "幅度", "成交量", "MACD面积")
+        headers = ("类型", "方向", "前段", "后段", "幅度", "成交量", "MACD面积", "说明")
         html.append(_table(headers, rows))
         md.append(_md_table(headers, rows))
     else:

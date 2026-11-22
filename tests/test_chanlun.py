@@ -13,6 +13,7 @@ import os
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "scripts"))
 import chanlun_analyze as C  # noqa: E402
@@ -185,6 +186,17 @@ class CenterTest(unittest.TestCase):
         centers = C.find_centers(segs)
         self.assertTrue(centers[0]["upgrade"])
 
+    def test_upgrade_threshold_is_nine(self):
+        """第36课: "m30<9, 否则就会变成周的中枢" —— 9 段即升级, 不是 10 段。"""
+        def run(n):
+            segs = []
+            for i in range(n):
+                direction = "up" if i % 2 == 0 else "down"
+                segs.append(segment(direction, "d%d" % i, "e%d" % i, 98, 105, i * 2, i * 2 + 1))
+            return C.find_centers(segs)[0]["upgrade"]
+        self.assertFalse(run(8), "8 段不升级")
+        self.assertTrue(run(9), "9 段必须升级")
+
 
 class SignalTest(unittest.TestCase):
     def base_segments(self):
@@ -246,6 +258,52 @@ class SignalTest(unittest.TestCase):
         types = {s["type"] for s in signals}
         self.assertNotIn("buy1", types, "盘整背驰不构成一买")
         self.assertIn("buy_short", types)
+
+
+class DivergenceTest(unittest.TestCase):
+    """第24课: 柱面积只数同向柱; 第37课: c 必须创新高/新低。"""
+
+    def test_hist_area_counts_same_side_bars_only(self):
+        rows = [bar("2026-01-0%d" % (i + 1), 100, 101, 99, 100) for i in range(4)]
+        merged = C.process_include(rows)
+        undirected = C.force_of(0, 3, rows, merged, [0] * 4, [1.0, -1.0, 1.0, -1.0])
+        up = C.force_of(0, 3, rows, merged, [0] * 4, [1.0, -1.0, 1.0, -1.0], "up")
+        down = C.force_of(0, 3, rows, merged, [0] * 4, [1.0, -1.0, 1.0, -1.0], "down")
+        self.assertEqual(undirected["macd_hist_area"], 4.0, "无方向时取绝对值")
+        self.assertEqual(up["macd_hist_area"], 2.0, "上涨只累计正柱")
+        self.assertEqual(down["macd_hist_area"], 2.0, "下跌只累计负柱(取正)")
+        self.assertEqual(up["n_bars"], 4)
+
+    def test_trend_divergence_downgraded_when_no_new_extreme(self):
+        """离开段力度更弱但未创新高 → 按第37课降级为盘整背驰, 不构成一卖。"""
+        def fake_force(unit, kind, strokes, raw, merged, dif, hist):
+            if unit["start_date"] == "s0":
+                return {"amplitude": 50, "volume": 2000, "macd_hist_area": 100, "n_bars": 20}
+            return {"amplitude": 10, "volume": 500, "macd_hist_area": 20, "n_bars": 20}
+        centers = [{"start_segment": 1, "end_segment": 3, "zd": 90, "zg": 95,
+                    "segments": 3, "up": True, "start_date": "d1", "end_date": "d2",
+                    "upgrade": False}]
+        segments = [
+            segment("up", "s0", "e0", 1, 100, 0, 0),       # 进入段, 终点 100
+            segment("down", "s1", "e1", 2, 100, 1, 1),
+            segment("up", "s2", "e2", 3, 100, 2, 2),
+            segment("down", "s3", "e3", 4, 100, 3, 3),
+            segment("up", "s4", "e4", 5, 99, 4, 4),        # 离开段, 终点 99 未创新高
+            segment("down", "s5", "e5", 6, 99, 5, 5),
+        ]
+        with mock.patch.object(C, "unit_force", side_effect=fake_force):
+            divs = C.detect_divergence(segments, centers, [], [], None, None, None, "segment")
+        confirmed = [d for d in divs if d["divergence"]]
+        self.assertFalse([d for d in confirmed if d["kind"] == "trend"],
+                         "未创新高的离开段不应保留为趋势背驰")
+        self.assertTrue(confirmed, "降级后仍应保留一条盘整背驰")
+        self.assertEqual(confirmed[0]["kind"], "consolidation")
+        self.assertIn("第37课", confirmed[0]["note"])
+
+    def test_makes_new_extreme(self):
+        up_prev = segment("up", "a", "b", 10, 100)
+        self.assertTrue(C._makes_new_extreme(up_prev, segment("up", "c", "d", 20, 100)))
+        self.assertFalse(C._makes_new_extreme(up_prev, segment("up", "c", "d", 20, 99)))
 
 
 class WestockConverterTest(unittest.TestCase):

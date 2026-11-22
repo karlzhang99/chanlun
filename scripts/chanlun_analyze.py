@@ -7,21 +7,23 @@
 输出: 结构化 JSON(分型/笔/线段/线段级中枢/背驰/买卖点状态机/关键价位), 供报告与图表使用。
 
 口径(按缠论原文, 每步都标注对应的课):
-  1. K线包含处理      —— 第65/67课: 向上取"高高", 向下取"低低"
-  2. 分型识别         —— 第54课: 顶分型(中间K线高低点均为三根最高), 底分型反之;
+  1. K线包含处理      —— 第62/65课: 向上取"高高", 向下取"低低", 遵守顺序原则
+  2. 分型识别         —— 第62课: 顶分型(中间K线高低点均为三根最高), 底分型反之;
                           分型日期取极值所在原始K线的日期
-  3. 笔的识别         —— 第77/78课新笔定义: 顶底分型交替, 中间至少1根独立K线,
+  3. 笔的识别         —— 第62课定义 + 第77课唯一化: 顶底分型交替, 中间至少1根独立K线,
                           创新高/新低; 终点分型须被后续反向分型确认(滞后确认)
-  4. 线段             —— 第69-76课: 特征序列(反向笔)做包含处理后取顶/底分型,
-                          有缺口时要求后续元素突破确认; 线段至少三笔
-  5. 中枢             —— 第18-20课: 中枢由**连续三线段**重叠构成, ZD=max(三段低点),
+  4. 线段             —— 第67课两种情况(第71/77/78/81课补充): 特征序列(反向笔)做包含处理后
+                          取顶/底分型; 情况一无缺口直接结束, 情况二有缺口需后续走势确认;
+                          线段至少三笔
+  5. 中枢             —— 第17/18/20课: 中枢由**连续三线段**重叠构成, ZD=max(三段低点),
                           ZG=min(三段高点); 后续线段与[ZD,ZG]重叠视为**延伸**,
                           区间不变、只记段数; 完全不重叠才是新中枢(新生);
-                          超过 9 段提示级别升级(扩展) —— 本版不建中枢树
-  6. 背驰             —— 第15/24课: 区分**趋势背驰**(围绕中枢的进入段与离开段同向比较)
-                          与**盘整背驰**(中枢内部同向段比较); 价/量/MACD柱面积三项中
-                          至少两项走弱; 只有趋势背驰构成一买/一卖
-  7. 三类买卖点       —— 第21-27课: 状态机 + 互斥。三买/三卖要求"离开中枢后回抽不进入",
+                          达到 9 段标记级别升级, 并由 build_center_tree 生成中枢树
+  6. 背驰             —— 第15/24/37课: 区分**趋势背驰**(围绕中枢的进入段与离开段同向比较)
+                          与**盘整背驰**(中枢内部同向段比较); 价/量/MACD**同向**柱面积三项中
+                          至少两项走弱; 离开段未创出新高/新低时按第37课降级为盘整背驰;
+                          只有趋势背驰构成一买/一卖
+  7. 三类买卖点       —— 第17/20/21/24课: 状态机 + 互斥。三买/三卖要求"离开中枢后回抽不进入",
                           有次级别数据时用区间套确认, 否则标记为 candidate;
                           二买/二卖要求"一买后第一次次级别回调不破前低"
   8. 关键价位         —— 支撑/阻力/触发/失效, 直接供报告引用
@@ -170,7 +172,7 @@ def _extreme_date(raw, candle, kind):
 
 
 def find_fractals(kl, raw):
-    """顶/底分型(第54课严格定义), 日期取合并区间内极值所在原始K线。"""
+    """顶/底分型(第62课严格定义), 日期取合并区间内极值所在原始K线。"""
     fx = []
     for i in range(1, len(kl) - 1):
         a, b, c = kl[i - 1], kl[i], kl[i + 1]
@@ -218,7 +220,7 @@ def _seed_initial_fractal(fx, merged):
 
 
 def build_strokes(fx):
-    """笔的识别(第77/78课新笔定义 + 滞后确认)。
+    """笔的识别(第62课定义 + 第77课唯一化规则 + 滞后确认)。
 
     规则:
       a) 顶/底分型交替, 两个端点分型之间(不含端点自身)至少1根独立K线(j-i>=3);
@@ -305,14 +307,14 @@ def _make_segment(strokes, start, end):
 
 
 def build_segments(strokes, min_strokes=3, max_segments=200):
-    """线段划分(第69-76课, 特征序列分型 + 缺口确认的简化实现)。
+    """线段划分(第67课两种情况 + 第71/77/78课包含关系细则)。
 
     向上线段的特征序列取所有向下笔, 向下线段取所有向上笔; 特征序列先做包含处理
-    (方向与线段一致), 再找顶/底分型:
-      - 向上线段出现顶分型 / 向下线段出现底分型, 且分型满足缺口确认时, 线段在该
-        分型中间元素之前的笔结束;
-      - 有缺口(分型前后两个元素区间不重叠)时, 要求后一个元素跌破/升破前一个元素的
-        极值才确认, 否则该分型无效、线段继续延伸。
+    (方向与线段一致), 再找顶/底分型。向上线段只看顶分型、向下线段只看底分型:
+      - 情况一(无缺口): 分型第一、二元素之间没有特征序列缺口, 线段在分型高点/低点结束;
+      - 情况二(有缺口): 第一、二元素间有缺口时, 不要求后一特征序列回补缺口, 而要求
+        从分型高点开始的下一段走势(其特征序列)自己走出反向分型——脚本用"第一笔之后
+        的下跌笔跌破前低/上涨笔升破前高"做简化近似。这也是第71/81课"缺口不封闭"的情形。
     最后一段若未出现分型, 按"未确认线段"延伸到最后一笔, 并在输出里标记 confirmed=False。
     """
     segments = []
@@ -376,12 +378,13 @@ def build_segments(strokes, min_strokes=3, max_segments=200):
 
 # ---------------------------------------------------------------- 中枢
 def find_centers(segments):
-    """线段级中枢(第18-20课): 连续三线段重叠, 延伸不改变区间。
+    """线段级中枢(按第17/18/20课): 连续三线段重叠, 延伸不改变区间。
 
     - ZD = max(三线段低点), ZG = min(三线段高点), 要求 ZG > ZD;
     - 后续线段与 [ZD, ZG] 有重叠 → 中枢延伸: 区间不变, 结束段后移, 段数+1;
     - 某线段完全在 ZG 之上或 ZD 之下, 且下一段也不回到区间内 → 中枢结束(离开);
-    - 段数超过 9 → 标记 upgrade=True(级别扩展, 本版只提示, 不建中枢树);
+    - 段数达到 9 → 标记 upgrade=True。第36课原文: 围绕日线中枢的震荡 "m30<9, 否则
+      就会变成周的中枢"; 第33课另有"延伸不超过 5 段, 6 段起升级"的更严口径, 本脚本取 9;
     - 离开后重新找连续三线段的重叠区 → 新中枢(新生)。
     """
     centers = []
@@ -415,7 +418,7 @@ def find_centers(segments):
                     j += 2
                     continue
             break
-        center["upgrade"] = center["segments"] > LEVEL_UPGRADE_SEGMENTS
+        center["upgrade"] = center["segments"] >= LEVEL_UPGRADE_SEGMENTS
         centers.append(center)
         i = center["end_segment"] + 1
     return centers
@@ -469,7 +472,7 @@ def build_center_tree(centers, max_levels=4):
         merged_any = bool(parents)
         promoted = [dict(center, level=len(levels) + 1, children=1, promoted=True)
                     for center in current
-                    if center.get("segments", 0) > LEVEL_UPGRADE_SEGMENTS]
+                    if center.get("segments", 0) >= LEVEL_UPGRADE_SEGMENTS]
         parents.extend(promoted)
         if not parents:
             break
@@ -524,11 +527,22 @@ def _raw_span(a, b, merged):
     return start, max(start, end)
 
 
-def force_of(ia, ib, raw, merged, dif, hist):
-    """一段走势(合并K线下标 ia→ib)的力度: 幅度/成交量/MACD柱面积/DIF 起止。"""
+def force_of(ia, ib, raw, merged, dif, hist, direction=None):
+    """一段走势(合并K线下标 ia→ib)的力度: 幅度/成交量/MACD柱面积/柱数/DIF 起止。
+
+    direction 给出时只累计同向柱面积(上涨数正柱、下跌数负柱), 这是第24课口径:
+    背驰比较的是两个同向走势各自的柱面积, 混入反方向柱子会让比较失真
+    (旧实现取 abs 全部柱, 已修正); 同时 n_bars 记录该段K线根数, 供第37课
+    "b 的级别不能大于 c" 的持续时间比较使用。
+    """
     oa, ob = _raw_span(ia, ib, merged)
     bars = raw[oa:ob + 1]
-    area = sum(abs(h) for h in hist[oa:ob + 1] if h is not None)
+    if direction == "up":
+        area = sum(h for h in hist[oa:ob + 1] if h is not None and h > 0)
+    elif direction == "down":
+        area = -sum(h for h in hist[oa:ob + 1] if h is not None and h < 0)
+    else:
+        area = sum(abs(h) for h in hist[oa:ob + 1] if h is not None)
     dif_values = [d for d in dif[oa:ob + 1] if d is not None]
     lows = [k["low"] for k in bars]
     highs = [k["high"] for k in bars]
@@ -538,19 +552,20 @@ def force_of(ia, ib, raw, merged, dif, hist):
         "amplitude_pct": round((high - low) / low * 100, 2) if low else None,
         "volume": round(sum(k.get("volume") or 0 for k in bars), 1),
         "macd_hist_area": round(area, 3),
+        "n_bars": len(bars),
         "dif_start": round(dif_values[0], 4) if dif_values else None,
         "dif_end": round(dif_values[-1], 4) if dif_values else None,
     }
 
 
 def stroke_force(stroke, raw, merged, dif, hist):
-    return force_of(stroke["start"]["i"], stroke["end"]["i"], raw, merged, dif, hist)
+    return force_of(stroke["start"]["i"], stroke["end"]["i"], raw, merged, dif, hist, stroke["dir"])
 
 
 def segment_force(segment, strokes, raw, merged, dif, hist):
     first = strokes[segment["start_stroke"]]
     last = strokes[segment["end_stroke"]]
-    return force_of(first["start"]["i"], last["end"]["i"], raw, merged, dif, hist)
+    return force_of(first["start"]["i"], last["end"]["i"], raw, merged, dif, hist, segment["dir"])
 
 
 def _stroke_unit(stroke, index):
@@ -571,35 +586,57 @@ def unit_force(unit, kind, strokes, raw, merged, dif, hist):
     """单元力度: 线段用首末笔映射, 笔级单元直接用自身合并K线下标。"""
     if kind == "segment":
         return segment_force(unit, strokes, raw, merged, dif, hist)
-    return force_of(unit["start_i"], unit["end_i"], raw, merged, dif, hist)
+    return force_of(unit["start_i"], unit["end_i"], raw, merged, dif, hist, unit.get("dir"))
 
 
 # ---------------------------------------------------------------- 背驰
 def _compare(prev, last):
+    """第24课三项力度指标 + 第37课持续时间校验。
+
+    柱面积已按方向只累计同向柱; n_bars 用来看 b 的级别是否大于 c
+    (b 长于 c 时 c 至少未完成, 背驰可靠性差, 计入 not_stretched)。
+    """
     weak_price = last["amplitude"] < prev["amplitude"]
     weak_volume = last["volume"] < prev["volume"]
     weak_area = last["macd_hist_area"] < prev["macd_hist_area"]
+    stretched = last.get("n_bars", 0) >= prev.get("n_bars", 0)
     votes = sum([weak_price, weak_volume, weak_area])
-    return weak_price, weak_volume, weak_area, votes >= 2
+    return weak_price, weak_volume, weak_area, votes >= 2, stretched
+
+
+def _makes_new_extreme(prev_seg, last_seg):
+    """第37课: 上涨的 c 必须创新高, 下跌的 c 必须创新低, 否则只能按盘整背驰处理。"""
+    if last_seg["dir"] == "up":
+        return last_seg["end_price"] >= prev_seg["end_price"]
+    return last_seg["end_price"] <= prev_seg["end_price"]
 
 
 def detect_divergence(segments, centers, strokes, raw, merged, dif, hist, unit_kind="segment"):
-    """背驰(第15/24课), 区分趋势背驰与盘整背驰。
+    """背驰(第15课力度定义 / 第24课 MACD 辅助 / 第37课再分辨)。
 
     - 趋势背驰: 围绕同一个中枢的"进入段"与"离开段"同向(中枢前一段 vs 中枢后一段),
-      后者力度更弱 → 构成一买/一卖;
+      后者力度更弱, 且离开段创出新高/新低(第37课) → 构成一买/一卖;
+    - 离开段未创新高/新低 → 按第37课降级为盘整背驰处理(不构成一买/一卖);
     - 盘整背驰: 中枢内部相隔一段的两段同向走势比较, 只保证回抽中枢, 不构成一买/一卖。
+    未成立的比较仍输出(divergence=False)供排查, 但 kind 表示的是成立后的归类。
     """
     out = []
 
     def add(prev_seg, last_seg, kind, center_index):
         prev = unit_force(prev_seg, unit_kind, strokes, raw, merged, dif, hist)
         last = unit_force(last_seg, unit_kind, strokes, raw, merged, dif, hist)
-        weak_price, weak_volume, weak_area, divergence = _compare(prev, last)
+        weak_price, weak_volume, weak_area, divergence, stretched = _compare(prev, last)
+        note = ""
+        if divergence and kind == "trend" and not _makes_new_extreme(prev_seg, last_seg):
+            kind = "consolidation"
+            note = "离开段未创新高/新低, 按第37课降级为盘整背驰"
+        if divergence and kind == "trend" and not stretched:
+            note = "离开段持续时间短于进入段, 按第37课 b 级别不能大于 c, 需警惕 c 未完成"
         out.append({
             "kind": kind,
             "dir": last_seg["dir"],
             "center": center_index,
+            "note": note,
             "prev": {"start": prev_seg["start_date"], "end": prev_seg["end_date"],
                      "end_price": prev_seg["end_price"], **prev},
             "last": {"start": last_seg["start_date"], "end": last_seg["end_date"],
@@ -655,7 +692,7 @@ def _sub_level_rebound(sub_strokes, start_date, end_date, high_bound):
 
 def detect_signals(segments, centers, divs, last_close, strokes, sub_strokes=None, level="main",
                    unit_kind="segment"):
-    """三类买卖点(第21-27课), 状态机 + 互斥。
+    """三类买卖点(第17/20/21/24课), 状态机 + 互斥。
 
     - 一买/一卖: 只认**趋势背驰**(中枢进入段 vs 离开段同向且力度衰竭); 盘整背驰只出
       buy_short/sell_short, 不构成一买一卖;
@@ -1044,11 +1081,11 @@ def analyze(klines, name="", sub_klines=None, center_level="segment"):
         "date_range": [klines[0]["date"], klines[-1]["date"]],
         "last_close": last_close,
         "method": {
-            "strokes": "new-bi (第77/78课)",
-            "segments": "feature-sequence-fractal (第69-76课, 简化缺口确认)",
-            "centers": "segment-level, extend-without-widening (第18-20课)",
-            "divergence": "trend vs consolidation (第15/24课)",
-            "signals": "state machine + mutex (第21-27课)",
+            "strokes": "new-bi (第62/77课)",
+            "segments": "feature-sequence-fractal (第67课两情况, 第二情况简化)",
+            "centers": "segment-level, extend-without-widening (第17/18/20课)",
+            "divergence": "trend vs consolidation (第15/24/37课)",
+            "signals": "state machine + mutex (第17/20/21/24课)",
         },
         "fractals": fx,
         "strokes": [{
@@ -1140,11 +1177,12 @@ def summarize(r, last=8):
         for d in shown:
             kind = "趋势" if d["kind"] == "trend" else "盘整"
             mark = "%s背驰" % kind if d["divergence"] else "无背驰"
-            L.append("  [%s] %s: %s→%s  价%.2f→%.2f 量%.0f→%.0f MACD面积%.2f→%.2f  [%s]" % (
+            L.append("  [%s] %s: %s→%s  价%.2f→%.2f 量%.0f→%.0f MACD面积%.2f→%.2f  [%s]%s" % (
                 kind, d["dir"], d["prev"]["end"], d["last"]["end"],
                 d["prev"]["amplitude"], d["last"]["amplitude"],
                 d["prev"]["volume"], d["last"]["volume"],
-                d["prev"]["macd_hist_area"], d["last"]["macd_hist_area"], mark))
+                d["prev"]["macd_hist_area"], d["last"]["macd_hist_area"], mark,
+                ("  ⚠" + d["note"]) if d.get("note") else ""))
     L.append("买卖点信号:")
     if not r["signals"]:
         L.append("  (当前没有符合口径的买卖点 —— 严格口径下这是正常结果)")
