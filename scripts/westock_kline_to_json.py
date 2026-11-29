@@ -56,7 +56,22 @@ def parse(markdown):
     if not rows:
         raise SystemExit("没有在输入里找到 westock 的 K 线表格(需要含 date/open/high/low/last 列)")
     rows.sort(key=lambda item: item["date"])
-    return rows
+    return drop_degenerate(rows)
+
+
+def drop_degenerate(rows):
+    """丢掉 OHLC 含 0 的占位K线。
+
+    新股上市首日常被数据源填成 0/0/0/收盘价，留着会让 min(low)=0：
+    力度计算的 amplitude_pct 变成 None（汇总直接崩），包含处理与分型也会被带歪。
+    """
+    kept = [row for row in rows
+            if row["open"] > 0 and row["high"] > 0 and row["low"] > 0 and row["close"] > 0]
+    dropped = len(rows) - len(kept)
+    if dropped:
+        print("警告: 丢弃 %d 根 OHLC 含 0 的占位K线（多为新股首日）" % dropped,
+              file=sys.stderr)
+    return kept
 
 
 def main(argv):
