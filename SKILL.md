@@ -18,6 +18,27 @@ agent_created: true
 - 需要对已有技术分析结论做**缠论视角的交叉验证**；
 - 复盘一段历史行情、判断当前处于什么阶段（上涨/下跌/盘整/中阴）。
 
+## 调用参数（`chanlun_analyze.py`）
+
+> 修改参数/默认值/分工时，必须同步 `~/MyCode/skills/README.md` 的「总管理介绍」、根 `AGENTS.md` / `CLAUDE.md`，并按「源仓库 → push → install-skills.mjs 重装」更新四家副本。
+
+| 参数 | 说明 |
+|---|---|
+| `klines` | 主级别日线 JSON（必填） |
+| `--sub-level` | 次级别 JSON，区间套确认三买/三卖/二买 |
+| `--name` / `--out` | 名称 / 结果 JSON |
+| `--last` | 摘要显示条数，0=全部（默认 8） |
+| `--min-bars` / `--allow-short` | 最少根数（默认 60）/ 允许不足 |
+| `--center-level {segment,stroke}` | 线段级（默认）/ 笔级（短数据降级） |
+| `--history` | 滑动窗口回溯历史信号 |
+| `--history-horizon` | 信号后看多少根，默认 20 |
+| `--history-stride` | 回溯步长，默认 1 |
+| `--history-min-bars` | 从第几根开始，默认 120 |
+| `--history-stale-bars` | 陈旧信号丢弃，默认 20 |
+| `--history-fee` / `--history-slippage` | 单边手续费/滑点 |
+| `--history-entry-delay` | 入场延迟 |
+| `--history-out` | 交易明细 CSV |
+
 ## 核心流程(七步)
 
 1. **取数**：获取足够长的 K 线序列（日线为主，至少覆盖最近 1–2 个完整波段；
